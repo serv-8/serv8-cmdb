@@ -1,0 +1,1173 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Serv8:CMDB",
+    "description": "Configuration items, typed dependency edges, bounded traversal that reports truncation, completeness and breakout separately, and discovery reconciliation that produces findings rather than silent record changes.",
+    "license": {
+      "name": "Apache-2.0"
+    },
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/v1/admin/ui/{page}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Render one page definition.",
+        "description": "An unknown route is a 404 rather than a blank page, because Dash builds its\nsidebar from the same list and a route that is not in it is a bug rather than a\nuser gesture.",
+        "operationId": "render_page",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "path",
+            "description": "Page route",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page definition"
+          },
+          "404": {
+            "description": "No such page"
+          }
+        },
+        "security": [
+          {
+            "serv8:cmdb:admin": []
+          }
+        ]
+      }
+    },
+    "/v1/blast-radius": {
+      "post": {
+        "tags": [
+          "blast"
+        ],
+        "summary": "Read a CI's blast radius, from the cache when it is valid.",
+        "description": "A cache hit at the current revision is returned as-is. A hit at an older\nrevision is returned with `stale` set rather than recomputed inline: the\ncaller asked for an answer, not for a traversal, and a consumer that needs a\nfresh one asks with `refresh`. A miss is computed, stored and returned.",
+        "operationId": "blast_radius",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BlastQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The blast radius",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlastRadius"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such CI"
+          }
+        },
+        "security": [
+          {
+            "serv8:cmdb:ci:read": []
+          }
+        ]
+      }
+    },
+    "/v1/cis": {
+      "get": {
+        "tags": [
+          "cis"
+        ],
+        "summary": "List configuration items.",
+        "operationId": "list_cis",
+        "parameters": [
+          {
+            "name": "class",
+            "in": "query",
+            "description": "Class filter",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Configuration items"
+          }
+        },
+        "security": [
+          {
+            "serv8:cmdb:ci:read": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "cis"
+        ],
+        "summary": "Record a configuration item.",
+        "operationId": "create_ci",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCiBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Recorded"
+          },
+          "400": {
+            "description": "Unknown class"
+          }
+        },
+        "security": [
+          {
+            "serv8:cmdb:ci:write": []
+          }
+        ]
+      }
+    },
+    "/v1/cis/{id}/edges": {
+      "post": {
+        "tags": [
+          "edges"
+        ],
+        "summary": "Record a dependency edge.",
+        "operationId": "create_edge",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Source CI id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEdgeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Recorded; every stored blast radius is now stale"
+          },
+          "400": {
+            "description": "Unknown edge kind or self edge"
+          },
+          "409": {
+            "description": "The edge already exists or an endpoint is retired"
+          }
+        },
+        "security": [
+          {
+            "serv8:cmdb:edge:write": []
+          }
+        ]
+      }
+    },
+    "/v1/cis/{id}/edges/{edge_id}": {
+      "delete": {
+        "tags": [
+          "edges"
+        ],
+        "summary": "Delete a dependency edge.",
+        "operationId": "delete_edge",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Source CI id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "edge_id",
+            "in": "path",
+            "description": "Edge id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted; stored blast radii are stale"
+          }
+        },
+        "security": [
+          {
+            "serv8:cmdb:edge:write": []
+          }
+        ]
+      }
+    },
+    "/v1/cis/{id}/isolate": {
+      "post": {
+        "tags": [
+          "isolation"
+        ],
+        "summary": "Isolate a CI.",
+        "description": "A declared action for the security plane: the CI is flagged as isolated with\nthe evidence that justified it, and every consumer reading the CI sees the\nflag. The evidence is a reference and never a credential - the moment an\nisolation row carries a key, every reader of the CMDB holds it.\n\nIsolation does not retire the CI. A retired item is gone from the register and\ncannot come back; an isolated one is still recorded, still in the graph, and\nstill visible, which is what lets an investigation see it.",
+        "operationId": "isolate_ci",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "CI id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IsolateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "CI isolated"
+          },
+          "400": {
+            "description": "The evidence reference carries a credential"
+          },
+          "404": {
+            "description": "No such CI"
+          },
+          "409": {
+            "description": "The CI is retired or already isolated"
+          }
+        },
+        "security": [
+          {
+            "serv8:cmdb:ci:isolate": []
+          }
+        ]
+      }
+    },
+    "/v1/cis/{id}/release": {
+      "post": {
+        "tags": [
+          "isolation"
+        ],
+        "summary": "Lift an isolation.",
+        "description": "Clearing the flag is a human decision with a recorded reason, for the same\nreason quarantining one is: an isolation that can be lifted silently is not a\ncontrol.",
+        "operationId": "release_ci",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "CI id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IsolateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Isolation lifted"
+          },
+          "404": {
+            "description": "No such CI"
+          },
+          "409": {
+            "description": "The CI is not isolated"
+          }
+        },
+        "security": [
+          {
+            "serv8:cmdb:ci:isolate": []
+          }
+        ]
+      }
+    },
+    "/v1/cis/{id}/retire": {
+      "post": {
+        "tags": [
+          "cis"
+        ],
+        "summary": "Retire a configuration item.",
+        "operationId": "retire_ci",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "CI id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Retired"
+          }
+        },
+        "security": [
+          {
+            "serv8:cmdb:ci:retire": []
+          }
+        ]
+      }
+    },
+    "/v1/counts/live-assets": {
+      "get": {
+        "tags": [
+          "counts"
+        ],
+        "summary": "Count the configuration items still realising a catalogue item.",
+        "description": "Published for the catalogue's retirement guard, which asks the owning service\nrather than reading its tables. An asset outlives the register entry it was\nmodelled against, so a live CI is proof the service is still needed. A\nplanned CI counts too: something is already being built against the item, and\nretiring it would strand that work.",
+        "operationId": "count_live_assets",
+        "parameters": [
+          {
+            "name": "catalogue_item_id",
+            "in": "query",
+            "description": "Catalogue item",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Live assets realising the item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferenceCount"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "serv8:cmdb:ci:read": []
+          }
+        ]
+      }
+    },
+    "/v1/discovery/runs": {
+      "post": {
+        "tags": [
+          "discovery"
+        ],
+        "summary": "Start a discovery run.",
+        "operationId": "start_discovery",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscoveryStartBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Run started"
+          }
+        },
+        "security": [
+          {
+            "serv8:cmdb:discovery:write": []
+          }
+        ]
+      }
+    },
+    "/v1/discovery/runs/{id}/observations": {
+      "post": {
+        "tags": [
+          "discovery"
+        ],
+        "summary": "Submit a batch of observations and reconcile them.",
+        "description": "A run never changes the recorded state. The difference becomes findings, and\nan observed asset with no recorded counterpart becomes an **unauthorised**\nfinding rather than a new configuration item.",
+        "operationId": "submit_observations",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Run id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ObservationsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Reconciled; findings recorded"
+          }
+        },
+        "security": [
+          {
+            "serv8:cmdb:discovery:write": []
+          }
+        ]
+      }
+    },
+    "/v1/drift": {
+      "get": {
+        "tags": [
+          "discovery"
+        ],
+        "summary": "List open drift findings.",
+        "operationId": "list_drift",
+        "responses": {
+          "200": {
+            "description": "Open findings"
+          }
+        },
+        "security": [
+          {
+            "serv8:cmdb:drift:read": []
+          }
+        ]
+      }
+    },
+    "/v1/drift/accept-batch": {
+      "post": {
+        "tags": [
+          "drift"
+        ],
+        "summary": "Accept a bounded batch of drift findings.",
+        "description": "There is no accept-all action and this endpoint is not one secretly: the\ncaller names every finding it has looked at, the batch is bounded, and a\nfinding already decided is reported rather than overwritten. A finding that\nnames no CI is skipped with the reason, because accepting a `missing` finding\nmeans creating a record and there is nothing to create it from.",
+        "operationId": "accept_drift_batch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchAcceptBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Batch processed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchAcceptResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The batch is empty or too large"
+          }
+        },
+        "security": [
+          {
+            "serv8:cmdb:drift:decide": []
+          }
+        ]
+      }
+    },
+    "/v1/drift/{id}/decide": {
+      "post": {
+        "tags": [
+          "discovery"
+        ],
+        "summary": "Decide a drift finding.",
+        "description": "Acceptance applies the observed state to the recorded item with a revision\nbump. Rejection changes nothing. The decision is attributed, because a drift\nfinding leaving `open` without a named human is exactly the silent record\nchange the design forbids.",
+        "operationId": "decide_drift",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Finding id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriftDecisionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Decided"
+          },
+          "404": {
+            "description": "No open finding with this id"
+          }
+        },
+        "security": [
+          {
+            "serv8:cmdb:drift:decide": []
+          }
+        ]
+      }
+    },
+    "/v1/health": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Liveness probe.",
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "description": "Service is alive"
+          }
+        }
+      }
+    },
+    "/v1/internal/status": {
+      "get": {
+        "tags": [
+          "status"
+        ],
+        "summary": "Report the operational lags.",
+        "description": "Read-only and cheap: three aggregate queries over indexed predicates. It is\nsafe to poll on a short interval, which is what makes it useful as a health\nsignal rather than something an operator remembers to look at.",
+        "operationId": "operational_status",
+        "responses": {
+          "200": {
+            "description": "Operational lag report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationalStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/traverse": {
+      "post": {
+        "tags": [
+          "edges"
+        ],
+        "summary": "Walk the dependency graph.",
+        "description": "The answer reports truncation, completeness and breakout separately, because\nthey are three different risks. The walk is bounded; an unbounded walk on a\nread path is refused.",
+        "operationId": "traverse",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TraverseBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The affected set with its three properties"
+          }
+        },
+        "security": [
+          {
+            "serv8:cmdb:internal:traverse": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "BatchAcceptBody": {
+        "type": "object",
+        "description": "The body for a bounded acceptance.",
+        "required": [
+          "finding_ids"
+        ],
+        "properties": {
+          "finding_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The findings to accept, each one a judgement."
+          }
+        }
+      },
+      "BatchAcceptResult": {
+        "type": "object",
+        "description": "The result of a bounded acceptance.",
+        "required": [
+          "accepted",
+          "skipped"
+        ],
+        "properties": {
+          "accepted": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many were accepted.",
+            "minimum": 0
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkippedFinding"
+            },
+            "description": "The findings that were already decided, with the reason."
+          }
+        }
+      },
+      "BlastQuery": {
+        "type": "object",
+        "description": "The body for a cached blast-radius read.",
+        "required": [
+          "root_ci"
+        ],
+        "properties": {
+          "depth": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How far to walk. Clamped to the documented bound.",
+            "minimum": 0
+          },
+          "direction": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`upstream`, `downstream` or `both`."
+          },
+          "refresh": {
+            "type": "boolean",
+            "description": "Recompute even when a cached answer exists."
+          },
+          "root_ci": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The CI to start from."
+          }
+        }
+      },
+      "BlastRadius": {
+        "type": "object",
+        "description": "A cached blast radius.",
+        "required": [
+          "root_ci",
+          "affected",
+          "cmdb_revision",
+          "current_revision",
+          "stale",
+          "max_depth",
+          "truncated",
+          "is_complete",
+          "is_split",
+          "computed_at"
+        ],
+        "properties": {
+          "affected": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The CIs affected."
+          },
+          "cmdb_revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The graph revision the answer was computed against."
+          },
+          "computed_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the answer was computed."
+          },
+          "current_revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The graph revision now."
+          },
+          "is_complete": {
+            "type": "boolean",
+            "description": "Whether every branch was followed to its end."
+          },
+          "is_split": {
+            "type": "boolean",
+            "description": "Whether a pass-through CI split the traversal."
+          },
+          "max_depth": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The depth the traversal reached.",
+            "minimum": 0
+          },
+          "root_ci": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The CI the traversal started from."
+          },
+          "stale": {
+            "type": "boolean",
+            "description": "Whether the graph has moved since the answer was computed.\n\nA stale answer is still served: it is the best answer available, and\nrefusing would turn a slow read into no read. The flag is what makes the\ndifference between a consumer using it knowingly and using it blind."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Whether the depth limit cut the traversal short."
+          }
+        }
+      },
+      "CiView": {
+        "type": "object",
+        "description": "A configuration item as the API exposes it.",
+        "required": [
+          "id",
+          "class",
+          "name",
+          "lifecycle",
+          "revision",
+          "pass_through"
+        ],
+        "properties": {
+          "catalogue_item_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The service it realises."
+          },
+          "class": {
+            "type": "string",
+            "description": "Its class."
+          },
+          "external_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The discovery source's identifier."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The item."
+          },
+          "lifecycle": {
+            "type": "string",
+            "description": "`planned`, `live` or `retired`."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name."
+          },
+          "pass_through": {
+            "type": "boolean",
+            "description": "Whether it collapses in path reporting."
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its recorded-state revision."
+          }
+        }
+      },
+      "CreateCiBody": {
+        "type": "object",
+        "description": "The body for recording a configuration item.",
+        "required": [
+          "class",
+          "name"
+        ],
+        "properties": {
+          "catalogue_item_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The service it realises."
+          },
+          "class": {
+            "type": "string",
+            "description": "`server`, `application`, `api`, `database`, `network`, `service` or `endpoint`."
+          },
+          "external_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The discovery source's identifier."
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name."
+          },
+          "pass_through": {
+            "type": "boolean",
+            "description": "Whether it collapses in path reporting."
+          }
+        }
+      },
+      "CreateEdgeBody": {
+        "type": "object",
+        "description": "The body for recording a dependency.",
+        "required": [
+          "to_ci",
+          "kind"
+        ],
+        "properties": {
+          "evidence_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the evidence lives."
+          },
+          "is_positional": {
+            "type": "boolean",
+            "description": "Whether this is a breakout."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`depends_on`, `hosts`, `routes_to`, `replicates_to` or `authenticates_via`."
+          },
+          "pass_through": {
+            "type": "boolean",
+            "description": "Whether the hop is transparent in path reporting."
+          },
+          "to_ci": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Where the dependency ends."
+          }
+        }
+      },
+      "DiscoveryStartBody": {
+        "type": "object",
+        "description": "The body for starting a discovery run.",
+        "required": [
+          "source"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "`cloud`, `saas`, `endpoint` or `manual`."
+          }
+        }
+      },
+      "DriftDecisionBody": {
+        "type": "object",
+        "description": "The body for deciding a drift finding.",
+        "required": [
+          "accept"
+        ],
+        "properties": {
+          "accept": {
+            "type": "boolean",
+            "description": "Whether the observed state is adopted."
+          }
+        }
+      },
+      "IsolateBody": {
+        "type": "object",
+        "description": "The body for isolating a CI.",
+        "required": [
+          "evidence_ref",
+          "reason"
+        ],
+        "properties": {
+          "evidence_ref": {
+            "type": "string",
+            "description": "The evidence that justifies the isolation, by reference."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why the CI is being isolated."
+          }
+        }
+      },
+      "ObservationBody": {
+        "type": "object",
+        "description": "One observed asset.",
+        "required": [
+          "external_ref",
+          "class",
+          "name"
+        ],
+        "properties": {
+          "class": {
+            "type": "string",
+            "description": "The class the source reports."
+          },
+          "external_ref": {
+            "type": "string",
+            "description": "The source's identifier."
+          },
+          "name": {
+            "type": "string",
+            "description": "The asset's name."
+          }
+        }
+      },
+      "ObservationsBody": {
+        "type": "object",
+        "description": "The body for submitting observations.",
+        "required": [
+          "observations"
+        ],
+        "properties": {
+          "observations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ObservationBody"
+            },
+            "description": "The batch."
+          }
+        }
+      },
+      "OperationalStatus": {
+        "type": "object",
+        "description": "The operational lag report.",
+        "required": [
+          "service",
+          "outbox_pending",
+          "outbox_exhausted",
+          "journal_pending",
+          "dlq_depth",
+          "degraded"
+        ],
+        "properties": {
+          "consumer_lag_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How long since the service last took in an external signal, in seconds.\n\n`None` for a service that takes no external signal stream. That is the\nhonest answer: a zero would claim a check nobody performs."
+          },
+          "degraded": {
+            "type": "boolean",
+            "description": "Whether any of the three lags has crossed its warning threshold."
+          },
+          "dlq_depth": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The depth of the dead-letter queue, when this service declares one.\n\nA depth rather than a flag: a queue with one stuck message is a puzzle and\na queue with ten thousand is an outage, and the two want different\nattention.",
+            "minimum": 0
+          },
+          "journal_lag_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The oldest unpushed audit row, in seconds."
+          },
+          "journal_pending": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many audit rows are waiting.",
+            "minimum": 0
+          },
+          "outbox_exhausted": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many have exhausted their retry budget.",
+            "minimum": 0
+          },
+          "outbox_lag_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The oldest unrelayed event, in seconds.\n\n`None` means nothing is waiting, which is the healthy answer and is\ndifferent from zero - zero would mean the oldest event has just arrived."
+          },
+          "outbox_pending": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many events are waiting.",
+            "minimum": 0
+          },
+          "service": {
+            "type": "string",
+            "description": "The service that answered."
+          }
+        }
+      },
+      "ReferenceCount": {
+        "type": "object",
+        "description": "The count a peer service reads before it changes a shared fact.",
+        "required": [
+          "count",
+          "ids"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many records reference the subject.",
+            "minimum": 0
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "A bounded sample of the referencing identifiers."
+          }
+        }
+      },
+      "SkippedFinding": {
+        "type": "object",
+        "description": "A finding that was not accepted, and why.",
+        "required": [
+          "finding_id",
+          "reason"
+        ],
+        "properties": {
+          "finding_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The finding."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why it was left alone."
+          }
+        }
+      },
+      "TraverseBody": {
+        "type": "object",
+        "description": "The traversal request.",
+        "required": [
+          "ci_ids"
+        ],
+        "properties": {
+          "ci_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Where to start."
+          },
+          "depth": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How far to walk. Capped.",
+            "minimum": 0
+          },
+          "direction": {
+            "type": "string",
+            "description": "`downstream`, `upstream` or `both`."
+          }
+        }
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "health",
+      "description": "Liveness"
+    },
+    {
+      "name": "status",
+      "description": "Operational lags"
+    },
+    {
+      "name": "blast",
+      "description": "Blast radius, from the cache when valid"
+    },
+    {
+      "name": "isolation",
+      "description": "Quarantine of a configuration item"
+    },
+    {
+      "name": "counts",
+      "description": "Reference counts other services ask for"
+    },
+    {
+      "name": "cis",
+      "description": "Configuration items"
+    },
+    {
+      "name": "edges",
+      "description": "Dependencies and traversal"
+    },
+    {
+      "name": "discovery",
+      "description": "Discovery and drift"
+    }
+  ]
+}
