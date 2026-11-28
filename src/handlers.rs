@@ -969,3 +969,73 @@ fn parse_edge_kind(raw: &str) -> Option<EdgeKind> {
         _ => return None,
     })
 }
+
+// ---------------------------------------------------------------------------
+// Count endpoints
+// ---------------------------------------------------------------------------
+
+/// The count a peer service reads before it changes a shared fact.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ReferenceCount {
+    /// How many records reference the subject.
+    pub count: u64,
+    /// A bounded sample of the referencing identifiers.
+    pub ids: Vec<String>,
+}
+
+/// The query for a count.
+#[derive(Debug, Deserialize)]
+pub struct ReferenceQuery {
+    /// The catalogue item the caller is asking about.
+    pub catalogue_item_id: Uuid,
+}
+
+/// Count the configuration items still realising a catalogue item.
+///
+/// Published for the catalogue's retirement guard, which asks the owning service
+/// rather than reading its tables. An asset outlives the register entry it was
+/// modelled against, so a live CI is proof the service is still needed. A
+/// planned CI counts too: something is already being built against the item, and
+/// retiring it would strand that work.
+#[utoipa::path(get, path = "/v1/counts/live-assets", tag = "counts",
+    params(("catalogue_item_id" = Uuid, Query, description = "Catalogue item")),
+    responses((status = 200, description = "Live assets realising the item", body = ReferenceCount)),
+    security(("serv8:cmdb:ci:read" = [])))]
+pub async fn count_live_assets(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<ReferenceQuery>,
+) -> Result<Json<ReferenceCount>, (StatusCode, String)> {
+    let a =
+        crate::auth::verify_cert_or_token(&state.workload_registry, &state.shell_config, &headers)
+            .await?;
+    let env_id = crate::auth::require_env(&a)?;
+    crate::policy::require(
+        &state.policy,
+        &a,
+        &headers,
+        sentin8::shield::EvalTarget::new("serv8:cmdb:ci:read"),
+    )
+    .await?;
+
+    let mut conn = state.pool.acquire().await.map_err(err_db)?;
+    store::set_tenant_context(&mut conn, env_id, &a)
+        .await
+        .map_err(err_db)?;
+
+    let rows: Vec<(String,)> = sqlx::query_as(
+        "SELECT id::text FROM cmdb.cis \
+         WHERE env_id = $1 AND catalogue_item_id = $2 AND lifecycle <> 'retired' \
+         ORDER BY name LIMIT 200",
+    )
+    .bind(env_id)
+    .bind(q.catalogue_item_id)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(err_db)?;
+
+    Ok(Json(ReferenceCount {
+        count: rows.len() as u64,
+        ids: rows.into_iter().take(10).map(|(id,)| id).collect(),
+    }))
+}

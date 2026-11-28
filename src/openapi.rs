@@ -17,6 +17,7 @@ use utoipa::OpenApi;
     ),
     paths(
         crate::handlers::health,
+        crate::handlers::count_live_assets,
         crate::handlers::list_cis,
         crate::handlers::create_ci,
         crate::handlers::retire_ci,
@@ -29,6 +30,7 @@ use utoipa::OpenApi;
         crate::handlers::decide_drift,
     ),
     components(schemas(
+        crate::handlers::ReferenceCount,
         crate::handlers::CiView,
         crate::handlers::CreateCiBody,
         crate::handlers::CreateEdgeBody,
@@ -40,6 +42,7 @@ use utoipa::OpenApi;
     )),
     tags(
         (name = "health", description = "Liveness"),
+        (name = "counts", description = "Reference counts other services ask for"),
         (name = "cis", description = "Configuration items"),
         (name = "edges", description = "Dependencies and traversal"),
         (name = "discovery", description = "Discovery and drift"),
