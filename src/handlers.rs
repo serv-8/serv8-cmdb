@@ -959,7 +959,7 @@ fn clean_class(raw: &str) -> Option<&'static str> {
         .copied()
 }
 
-fn parse_edge_kind(raw: &str) -> Option<EdgeKind> {
+pub(crate) fn parse_edge_kind(raw: &str) -> Option<EdgeKind> {
     Some(match raw {
         "depends_on" => EdgeKind::DependsOn,
         "hosts" => EdgeKind::Hosts,

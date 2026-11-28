@@ -15,6 +15,9 @@
 /// Request authentication - certificate first, bearer fallback.
 pub mod auth;
 /// Pure domain logic.
+/// The blast cache, bounded drift acceptance and the isolation action.
+pub mod blast;
+/// Pure domain logic.
 pub mod domain;
 /// HTTP handlers.
 pub mod handlers;

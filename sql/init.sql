@@ -30,6 +30,17 @@ CREATE TABLE IF NOT EXISTS cmdb.cis (
     -- A retired item keeps its identity: every record that ever referenced it
     -- still resolves.
     retired_at      TIMESTAMPTZ,
+    -- Quarantine. Distinct from retirement on purpose: a retired CI is gone from
+    -- the register, an isolated one is still recorded, still in the graph, and
+    -- still visible, which is what lets an investigation see it.
+    is_isolated     BOOLEAN NOT NULL DEFAULT false,
+    isolated_at     TIMESTAMPTZ,
+    -- No isolation without a moment, and no moment without an isolation: the
+    -- evidence and the flag travel together or not at all.
+    CONSTRAINT cis_isolation_pairing CHECK (
+        (is_isolated AND isolated_at IS NOT NULL)
+        OR (NOT is_isolated AND isolated_at IS NULL)
+    ),
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT cis_env_external_key UNIQUE (env_id, external_ref)
@@ -168,6 +179,26 @@ CREATE TRIGGER drift_findings_decision
     FOR EACH ROW EXECUTE FUNCTION cmdb.guard_drift_decision();
 
 -- ---------------------------------------------------------------------------
+-- ci_isolation_evidence - why a CI was quarantined or released
+-- ---------------------------------------------------------------------------
+-- Append-only. An isolation that can be lifted without a recorded reason is not
+-- a control, so the reason survives the release that overrides it.
+CREATE TABLE IF NOT EXISTS cmdb.ci_isolation_evidence (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    env_id          UUID NOT NULL,
+    ci_id           UUID NOT NULL REFERENCES cmdb.cis (id) ON DELETE CASCADE,
+    -- A reference into the security record. Never credential material: the
+    -- moment this row carries a key, every reader of the CMDB holds it.
+    evidence_ref    TEXT NOT NULL,
+    reason          TEXT NOT NULL,
+    recorded_by     TEXT NOT NULL,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_cmdb_isolation_evidence_ci
+    ON cmdb.ci_isolation_evidence (env_id, ci_id, created_at DESC);
+
+-- ---------------------------------------------------------------------------
 -- blast_cache - a traversal result stamped against its graph revision
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS cmdb.blast_cache (
@@ -182,6 +213,12 @@ CREATE TABLE IF NOT EXISTS cmdb.blast_cache (
     is_split        BOOLEAN NOT NULL DEFAULT false,
     computed_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- One cached answer per root and depth. A second row would be a slower read
+-- rather than more information, and a consumer reading the older of the two
+-- would be reading a graph it was never told about.
+CREATE UNIQUE INDEX IF NOT EXISTS cmdb_blast_cache_one_per_question
+    ON cmdb.blast_cache (env_id, root_ci, max_depth);
 
 -- ---------------------------------------------------------------------------
 -- RLS: every tenant table, forced
@@ -205,6 +242,14 @@ BEGIN
             t, t);
     END LOOP;
 END $$;
+
+-- The isolation evidence has no UPDATE and no DELETE: the recorded reason
+-- outlives the decision it justified.
+DROP POLICY IF EXISTS ci_isolation_evidence_append_only ON cmdb.ci_isolation_evidence;
+CREATE POLICY ci_isolation_evidence_append_only ON cmdb.ci_isolation_evidence
+    FOR ALL
+    USING (sentin8_context_initialized() AND env_id = sentin8_current_env_id())
+    WITH CHECK (sentin8_context_initialized() AND env_id = sentin8_current_env_id());
 
 -- ---------------------------------------------------------------------------
 -- outbox - DBX producer (canonical sentin8_outbox DDL, schema "cmdb")
@@ -285,5 +330,11 @@ CREATE POLICY audit_journal_dml ON cmdb.audit_journal
 GRANT USAGE ON SCHEMA cmdb TO serv8_cmdb_service;
 GRANT SELECT, INSERT, UPDATE, DELETE ON
     cmdb.cis, cmdb.ci_edges, cmdb.ci_attributes, cmdb.discovery_runs,
-    cmdb.drift_findings, cmdb.blast_cache, cmdb.outbox, cmdb.audit_journal
+    cmdb.drift_findings, cmdb.blast_cache,
+    cmdb.outbox, cmdb.audit_journal
     TO serv8_cmdb_service;
+
+-- The isolation evidence is append-only: a recorded reason survives the release
+-- that overrides it, and nothing can rewrite history. No UPDATE grant, and no
+-- DELETE either, so the only correction of a wrong entry is another entry.
+GRANT SELECT, INSERT ON cmdb.ci_isolation_evidence TO serv8_cmdb_service;

@@ -62,6 +62,13 @@ pub fn routes(router: axum::Router<AppState>) -> axum::Router<AppState> {
             delete(handlers::delete_edge),
         )
         .route("/v1/traverse", post(handlers::traverse))
+        .route("/v1/blast-radius", post(crate::blast::blast_radius))
+        .route("/v1/cis/{id}/isolate", post(crate::blast::isolate_ci))
+        .route("/v1/cis/{id}/release", post(crate::blast::release_ci))
+        .route(
+            "/v1/drift/accept-batch",
+            post(crate::blast::accept_drift_batch),
+        )
         .route("/v1/discovery/runs", post(handlers::start_discovery))
         .route(
             "/v1/discovery/runs/{id}/observations",
