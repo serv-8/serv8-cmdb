@@ -13,6 +13,9 @@
 #![deny(missing_docs)]
 
 /// Request authentication - certificate first, bearer fallback.
+/// The admin UI page definitions.
+pub mod admin;
+/// Request authentication.
 pub mod auth;
 /// Pure domain logic.
 /// The blast cache, bounded drift acceptance and the isolation action.
