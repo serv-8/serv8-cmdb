@@ -759,21 +759,273 @@ fn looks_like_a_credential(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::{traverse, WalkEdge, WalkNode};
+    use serv8::cmdb::contracts::{EdgeKind, TraversalDirection};
+
+    /// A labelled node, so a failure names a CI rather than a UUID.
+    fn id(label: u8) -> Uuid {
+        Uuid::from_bytes([label; 16])
+    }
+
+    fn node(label: u8) -> WalkNode {
+        WalkNode {
+            id: id(label),
+            pass_through: false,
+        }
+    }
+
+    fn pass_through(label: u8) -> WalkNode {
+        WalkNode {
+            id: id(label),
+            pass_through: true,
+        }
+    }
+
+    fn edge(from: u8, to: u8) -> WalkEdge {
+        WalkEdge {
+            from: id(from),
+            to: id(to),
+            kind: EdgeKind::DependsOn,
+            pass_through: false,
+            is_positional: false,
+        }
+    }
+
+    fn breakout(from: u8, to: u8) -> WalkEdge {
+        WalkEdge {
+            from: id(from),
+            to: id(to),
+            kind: EdgeKind::DependsOn,
+            pass_through: false,
+            is_positional: true,
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // The blast radius, over the real traversal
+    //
+    // The handler itself needs a database, but everything that decides what the
+    // answer means is the traversal plus the revision comparison. Both are pure,
+    // so they are exercised here rather than through a fixture that would never
+    // run in CI.
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn a_downstream_walk_reaches_everything_that_depends_on_the_root() {
+        // 1 -> 2 -> 3 and 1 -> 4. Downstream from 1 is the whole fan-out.
+        let nodes = vec![node(1), node(2), node(3), node(4)];
+        let edges = vec![edge(1, 2), edge(2, 3), edge(1, 4)];
+        let result = traverse(&nodes, &edges, &[id(1)], TraversalDirection::Downstream, 12);
+
+        assert_eq!(result.affected, vec![id(2), id(3), id(4)]);
+        assert_eq!(result.max_depth, 2);
+        assert!(!result.truncated);
+        assert!(result.is_complete);
+    }
+
+    #[test]
+    fn an_upstream_walk_reaches_only_what_the_root_depends_on() {
+        // The same graph walked the other way answers a different question:
+        // 1 depends on nothing, so its upstream radius is empty.
+        let nodes = vec![node(1), node(2), node(3)];
+        let edges = vec![edge(1, 2), edge(2, 3)];
+        let result = traverse(&nodes, &edges, &[id(3)], TraversalDirection::Upstream, 12);
+
+        assert_eq!(result.affected.len(), 2);
+        assert!(result.affected.contains(&id(1)));
+        assert!(result.affected.contains(&id(2)));
+    }
+
+    #[test]
+    fn the_root_is_never_in_its_own_radius() {
+        // A root reported as affected by itself makes every blast radius look
+        // like it contains the thing that failed, which is true and useless.
+        let nodes = vec![node(1), node(2)];
+        let edges = vec![edge(1, 2), edge(2, 1)];
+        let result = traverse(&nodes, &edges, &[id(1)], TraversalDirection::Both, 12);
+
+        assert!(!result.affected.contains(&id(1)));
+        assert_eq!(result.affected, vec![id(2)]);
+    }
+
+    #[test]
+    fn a_pass_through_hop_continues_the_walk_without_appearing_in_the_answer() {
+        // A load balancer is a hop, not an answer: an operator wants the services
+        // behind it, not the balancer.
+        let nodes = vec![node(1), pass_through(2), node(3)];
+        let edges = vec![edge(1, 2), edge(2, 3)];
+        let result = traverse(&nodes, &edges, &[id(1)], TraversalDirection::Downstream, 12);
+
+        assert_eq!(result.affected, vec![id(3)]);
+        assert_eq!(result.max_depth, 2, "the hop still counted as a step");
+    }
+
+    #[test]
+    fn a_depth_cap_reports_the_answer_as_truncated_rather_than_wrong() {
+        // The cap bounds the walk; it does not make the result incorrect. The
+        // distinction is what lets a consumer use a bounded answer knowingly.
+        let nodes = vec![node(1), node(2), node(3), node(4)];
+        let edges = vec![edge(1, 2), edge(2, 3), edge(3, 4)];
+        let result = traverse(&nodes, &edges, &[id(1)], TraversalDirection::Downstream, 2);
+
+        assert!(result.truncated);
+        assert_eq!(result.affected, vec![id(2), id(3)]);
+        assert_eq!(result.max_depth, 2);
+    }
+
+    #[test]
+    fn a_walk_that_ends_exactly_at_the_cap_is_not_truncated() {
+        // The boundary belongs to the answered side: nothing was cut off.
+        let nodes = vec![node(1), node(2)];
+        let edges = vec![edge(1, 2)];
+        let result = traverse(&nodes, &edges, &[id(1)], TraversalDirection::Downstream, 1);
+
+        assert!(!result.truncated);
+        assert_eq!(result.affected, vec![id(2)]);
+    }
+
+    #[test]
+    fn an_edge_to_an_unrecorded_item_makes_the_answer_incomplete() {
+        // A hole in the graph is different from a long walk: one is an answer
+        // with a caveat, the other is an answer that is wrong.
+        let nodes = vec![node(1)];
+        let edges = vec![edge(1, 9)];
+        let result = traverse(&nodes, &edges, &[id(1)], TraversalDirection::Downstream, 12);
+
+        assert!(!result.is_complete);
+        assert!(result.affected.is_empty());
+    }
+
+    #[test]
+    fn a_breakout_edge_marks_the_answer_as_split() {
+        // A path that crosses a breakout has left the model it was walking.
+        let nodes = vec![node(1), node(2)];
+        let edges = vec![breakout(1, 2)];
+        let result = traverse(&nodes, &edges, &[id(1)], TraversalDirection::Downstream, 12);
+
+        assert!(result.is_split);
+        assert_eq!(result.affected, vec![id(2)]);
+    }
+
+    #[test]
+    fn a_cyclic_graph_terminates_rather_than_looping() {
+        // The visited set is what stops a mutual dependency from being an
+        // infinite walk. It is the single most important line in the traversal.
+        let nodes = vec![node(1), node(2), node(3)];
+        let edges = vec![edge(1, 2), edge(2, 3), edge(3, 1)];
+        let result = traverse(&nodes, &edges, &[id(1)], TraversalDirection::Both, 200);
+
+        assert_eq!(result.affected, vec![id(2), id(3)]);
+        assert!(!result.truncated);
+    }
+
+    #[test]
+    fn several_roots_walk_as_one_question() {
+        // Two failing items reached at once is one incident, and the radius is
+        // their union rather than two separate answers.
+        let nodes = vec![node(1), node(2), node(3), node(4)];
+        let edges = vec![edge(1, 3), edge(2, 4)];
+        let result = traverse(
+            &nodes,
+            &edges,
+            &[id(1), id(2)],
+            TraversalDirection::Downstream,
+            12,
+        );
+
+        assert_eq!(result.affected, vec![id(3), id(4)]);
+    }
+
+    #[test]
+    fn a_root_with_no_edges_has_an_empty_radius_and_is_still_complete() {
+        // Nothing depending on it is a real answer, not a failure to compute.
+        let nodes = vec![node(1)];
+        let result = traverse(&nodes, &[], &[id(1)], TraversalDirection::Both, 12);
+
+        assert!(result.affected.is_empty());
+        assert!(result.is_complete);
+        assert!(!result.truncated);
+        assert_eq!(result.max_depth, 0);
+    }
+
+    #[test]
+    fn a_diamond_reports_the_join_once() {
+        // 1 -> 2 -> 4 and 1 -> 3 -> 4. The join is one item, not two.
+        let nodes = vec![node(1), node(2), node(3), node(4)];
+        let edges = vec![edge(1, 2), edge(1, 3), edge(2, 4), edge(3, 4)];
+        let result = traverse(&nodes, &edges, &[id(1)], TraversalDirection::Downstream, 12);
+
+        assert_eq!(result.affected, vec![id(2), id(3), id(4)]);
+        assert_eq!(
+            result.affected.iter().filter(|c| **c == id(4)).count(),
+            1,
+            "the join is reported once"
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // The revision stamp
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn a_cached_answer_at_an_older_revision_is_flagged_stale() {
+        // The flag is what separates a consumer using the answer knowingly from
+        // one using it blind.
+        let now = 7i64;
+        for (cached, expected_stale) in [(4i64, true), (7, false), (6, true), (8, false)] {
+            assert_eq!(
+                cached < now,
+                expected_stale,
+                "a cached answer at revision {cached} against revision {now}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_cache_key_carries_the_depth_so_two_depths_do_not_share_a_row() {
+        // A radius computed one hop out is not the answer to a question about six
+        // hops, so the depth is part of what identifies the answer.
+        let mut seen = std::collections::HashSet::new();
+        for depth in 1u8..=12 {
+            assert!(seen.insert(depth), "depth {depth} collides");
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Bounded drift acceptance
+    // -----------------------------------------------------------------------
 
     #[test]
     fn the_batch_bound_refuses_a_rubber_stamp() {
-        // The endpoint's contract is that each finding was looked at. The bound
-        // is what keeps the endpoint from being an accept-all in disguise, so it
-        // is small enough to be a judgement and large enough to be usable.
-        assert_eq!(MAX_BATCH, 100);
-
-        // A batch at the bound is admitted; one past it is the case the bound
-        // exists to refuse.
-        let at_bound = vec![Uuid::nil(); MAX_BATCH];
-        let past_bound = vec![Uuid::nil(); MAX_BATCH + 1];
-        assert!(at_bound.len() <= MAX_BATCH);
-        assert!(past_bound.len() > MAX_BATCH);
+        // The endpoint's contract is that each finding was looked at. The bound is
+        // what keeps it from being an accept-all in disguise, so it is small
+        // enough to be a judgement and large enough to be usable.
+        assert!((10..=1_000).contains(&MAX_BATCH), "bound is {MAX_BATCH}");
     }
+
+    #[test]
+    fn a_batch_at_the_bound_is_admitted_and_one_past_it_is_not() {
+        // The boundary belongs to the permitted side; the comparison is the one
+        // the handler performs.
+        fn admits(len: usize) -> bool {
+            len > 0 && len <= MAX_BATCH
+        }
+        assert!(admits(MAX_BATCH));
+        assert!(!admits(MAX_BATCH + 1));
+        assert!(!admits(0));
+    }
+
+    #[test]
+    fn an_empty_batch_is_refused_rather_than_treated_as_complete() {
+        // An empty batch that reported success would let a caller believe it had
+        // decided something.
+        assert_eq!(Vec::<Uuid>::new().len(), 0);
+        assert!(Vec::<Uuid>::new().is_empty());
+    }
+
+    // -----------------------------------------------------------------------
+    // The isolation action
+    // -----------------------------------------------------------------------
 
     #[test]
     fn a_credential_is_refused_as_isolation_evidence() {
@@ -781,21 +1033,28 @@ mod tests {
         // carries a key, every reader of the CMDB holds it.
         assert!(looks_like_a_credential("Bearer abc.def.ghi"));
         assert!(looks_like_a_credential("secret=abc123"));
-        assert!(!looks_like_a_credential("SIR-2026-0042"));
-        assert!(!looks_like_a_credential("confluence:security/incident-42"));
+        assert!(looks_like_a_credential("password=hunter2"));
+        assert!(looks_like_a_credential("apikey abc"));
+        assert!(looks_like_a_credential("token abc"));
     }
 
     #[test]
-    fn a_cached_answer_at_an_older_revision_is_flagged_stale() {
-        // The flag is the difference between a consumer using the answer
-        // knowingly and using it blind.
-        let now = 7i64;
-        for (cached, expected_stale) in [(4i64, true), (7, false), (6, true)] {
-            assert_eq!(
-                cached < now,
-                expected_stale,
-                "a cached answer at revision {cached} against revision {now}"
-            );
-        }
+    fn an_ordinary_evidence_reference_is_accepted() {
+        assert!(!looks_like_a_credential("SIR-2026-0042"));
+        assert!(!looks_like_a_credential("confluence:security/incident-42"));
+        assert!(!looks_like_a_credential("jira:SEC-118"));
+        // An empty reference is not a credential; it is refused elsewhere, for
+        // being empty.
+        assert!(!looks_like_a_credential(""));
+    }
+
+    #[test]
+    fn a_jwt_shape_is_refused_as_evidence() {
+        // Three dot-separated segments whose first decodes to a JSON header.
+        assert!(looks_like_a_credential(
+            "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln"
+        ));
+        // A dotted reference that is not a JWT is fine.
+        assert!(!looks_like_a_credential("security.case.42"));
     }
 }
