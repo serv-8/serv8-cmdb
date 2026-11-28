@@ -10,7 +10,8 @@ Serv8:CMDB owns the configuration item register (CONFM) and the dependency graph
 that the change-risk path traverses for blast radius.
 
 **Owns:** `cmdb` schema - `cis`, `ci_edges`, `ci_attributes`, `discovery_runs`,
-`drift_findings`, `blast_cache`, `outbox`, `audit_journal`.
+`drift_findings`, `blast_cache`, `ci_isolation_evidence`, `outbox`,
+`audit_journal`.
 
 **Does not own:** the change record a blast radius belongs to (`serv8:change`),
 the catalogue item a CI realises (`serv8-catalog`), the ticket that reported an

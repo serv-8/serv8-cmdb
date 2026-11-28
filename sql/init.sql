@@ -331,10 +331,16 @@ GRANT USAGE ON SCHEMA cmdb TO serv8_cmdb_service;
 GRANT SELECT, INSERT, UPDATE, DELETE ON
     cmdb.cis, cmdb.ci_edges, cmdb.ci_attributes, cmdb.discovery_runs,
     cmdb.drift_findings, cmdb.blast_cache,
-    cmdb.outbox, cmdb.audit_journal
+    cmdb.outbox
     TO serv8_cmdb_service;
 
 -- The isolation evidence is append-only: a recorded reason survives the release
 -- that overrides it, and nothing can rewrite history. No UPDATE grant, and no
 -- DELETE either, so the only correction of a wrong entry is another entry.
 GRANT SELECT, INSERT ON cmdb.ci_isolation_evidence TO serv8_cmdb_service;
+
+-- The audit journal is append-only to the service and updatable only for
+-- the relay watermark. No DELETE: an audit trail that can be deleted is
+-- not an audit trail, and the pusher is what marks a row delivered.
+GRANT SELECT, INSERT, UPDATE (pushed, pushed_at) ON cmdb.audit_journal
+    TO serv8_cmdb_service;
