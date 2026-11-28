@@ -17,6 +17,7 @@ use utoipa::OpenApi;
     ),
     paths(
         crate::handlers::health,
+        crate::status::operational_status,
         crate::admin::render_page,
         crate::handlers::count_live_assets,
         crate::handlers::list_cis,
@@ -35,6 +36,7 @@ use utoipa::OpenApi;
         crate::handlers::decide_drift,
     ),
     components(schemas(
+        crate::status::OperationalStatus,
         crate::blast::BlastRadius,
         crate::blast::BlastQuery,
         crate::blast::BatchAcceptBody,
@@ -53,6 +55,7 @@ use utoipa::OpenApi;
     )),
     tags(
         (name = "health", description = "Liveness"),
+        (name = "status", description = "Operational lags"),
         (name = "blast", description = "Blast radius, from the cache when valid"),
         (name = "isolation", description = "Quarantine of a configuration item"),
         (name = "counts", description = "Reference counts other services ask for"),
