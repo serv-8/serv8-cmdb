@@ -133,7 +133,7 @@ pub async fn blast_radius(
     let a =
         crate::auth::verify_cert_or_token(&state.workload_registry, &state.shell_config, &headers)
             .await?;
-    let env_id = crate::auth::require_env(&a)?;
+    let env_id = crate::auth::require_request_env(&headers, &a)?;
     crate::policy::require(
         &state.policy,
         &a,
@@ -142,7 +142,11 @@ pub async fn blast_radius(
     )
     .await?;
 
-    let mut conn = state.pool.acquire().await.map_err(err_db)?;
+            // A transaction is REQUIRED: `set_tenant_context` sets the RLS context with
+    // `set_config(..., true)` - transaction-local - so on an autocommit pooled
+    // connection the context evaporates before the first statement and every
+    // write violates row-level security.
+    let mut conn = state.pool.begin().await.map_err(err_db)?;
     store::set_tenant_context(&mut conn, env_id, &a)
         .await
         .map_err(err_db)?;
@@ -214,6 +218,7 @@ pub async fn blast_radius(
         tracing::warn!(error = %e, "serv8-cmdb: blast radius computed but not cached");
     }
 
+    conn.commit().await.map_err(err_db)?;
     Ok(Json(BlastRadius {
         root_ci: req.root_ci,
         affected: computed.affected,
@@ -406,7 +411,7 @@ pub async fn accept_drift_batch(
     let a =
         crate::auth::verify_cert_or_token(&state.workload_registry, &state.shell_config, &headers)
             .await?;
-    let env_id = crate::auth::require_env(&a)?;
+    let env_id = crate::auth::require_request_env(&headers, &a)?;
     crate::policy::require(
         &state.policy,
         &a,
@@ -431,7 +436,11 @@ pub async fn accept_drift_batch(
         ));
     }
 
-    let mut conn = state.pool.acquire().await.map_err(err_db)?;
+            // A transaction is REQUIRED: `set_tenant_context` sets the RLS context with
+    // `set_config(..., true)` - transaction-local - so on an autocommit pooled
+    // connection the context evaporates before the first statement and every
+    // write violates row-level security.
+    let mut conn = state.pool.begin().await.map_err(err_db)?;
     store::set_tenant_context(&mut conn, env_id, &a)
         .await
         .map_err(err_db)?;
@@ -493,6 +502,7 @@ pub async fn accept_drift_batch(
         .map_err(err_db)?;
     }
 
+    conn.commit().await.map_err(err_db)?;
     Ok(Json(BatchAcceptResult { accepted, skipped }))
 }
 
@@ -549,7 +559,7 @@ pub async fn isolate_ci(
     let a =
         crate::auth::verify_cert_or_token(&state.workload_registry, &state.shell_config, &headers)
             .await?;
-    let env_id = crate::auth::require_env(&a)?;
+    let env_id = crate::auth::require_request_env(&headers, &a)?;
     crate::policy::require(
         &state.policy,
         &a,
@@ -571,7 +581,11 @@ pub async fn isolate_ci(
         ));
     }
 
-    let mut conn = state.pool.acquire().await.map_err(err_db)?;
+            // A transaction is REQUIRED: `set_tenant_context` sets the RLS context with
+    // `set_config(..., true)` - transaction-local - so on an autocommit pooled
+    // connection the context evaporates before the first statement and every
+    // write violates row-level security.
+    let mut conn = state.pool.begin().await.map_err(err_db)?;
     store::set_tenant_context(&mut conn, env_id, &a)
         .await
         .map_err(err_db)?;
@@ -663,6 +677,7 @@ pub async fn isolate_ci(
 
     tx.commit().await.map_err(err_db)?;
 
+    conn.commit().await.map_err(err_db)?;
     Ok(Json(serde_json::json!({
         "ci_id": ci_id,
         "is_isolated": true,
@@ -693,7 +708,7 @@ pub async fn release_ci(
     let a =
         crate::auth::verify_cert_or_token(&state.workload_registry, &state.shell_config, &headers)
             .await?;
-    let env_id = crate::auth::require_env(&a)?;
+    let env_id = crate::auth::require_request_env(&headers, &a)?;
     crate::policy::require(
         &state.policy,
         &a,
@@ -702,7 +717,11 @@ pub async fn release_ci(
     )
     .await?;
 
-    let mut conn = state.pool.acquire().await.map_err(err_db)?;
+            // A transaction is REQUIRED: `set_tenant_context` sets the RLS context with
+    // `set_config(..., true)` - transaction-local - so on an autocommit pooled
+    // connection the context evaporates before the first statement and every
+    // write violates row-level security.
+    let mut conn = state.pool.begin().await.map_err(err_db)?;
     store::set_tenant_context(&mut conn, env_id, &a)
         .await
         .map_err(err_db)?;
@@ -737,6 +756,7 @@ pub async fn release_ci(
     .await
     .map_err(err_db)?;
 
+    conn.commit().await.map_err(err_db)?;
     Ok(Json(
         serde_json::json!({ "ci_id": ci_id, "is_isolated": false }),
     ))
