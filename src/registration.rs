@@ -103,16 +103,88 @@ const POLICIES: &[PolicySetDecl] = &[PolicySetDecl {
     policies: r#"
 permit(
     principal,
-    action,
+    action == Action::"serv8:cmdb:ci:read",
     resource
 ) when {
     principal.env_id != ""
-    && principal.scopes.contains("serv8:cmdb:admin")
+    && (principal.scopes.contains("serv8:cmdb:ci:read")
+        || principal.scopes.contains("serv8:cmdb:admin"))
+};
+
+permit(
+    principal,
+    action == Action::"serv8:cmdb:ci:write",
+    resource
+) when {
+    principal.scopes.contains("serv8:cmdb:ci:write")
+    || principal.scopes.contains("serv8:cmdb:admin")
+};
+
+permit(
+    principal,
+    action == Action::"serv8:cmdb:ci:retire",
+    resource
+) when {
+    principal.scopes.contains("serv8:cmdb:ci:retire")
+    || principal.scopes.contains("serv8:cmdb:admin")
+};
+
+permit(
+    principal,
+    action == Action::"serv8:cmdb:edge:write",
+    resource
+) when {
+    principal.scopes.contains("serv8:cmdb:edge:write")
+    || principal.scopes.contains("serv8:cmdb:admin")
+};
+
+permit(
+    principal,
+    action == Action::"serv8:cmdb:drift:read",
+    resource
+) when {
+    principal.env_id != ""
+    && (principal.scopes.contains("serv8:cmdb:drift:read")
+        || principal.scopes.contains("serv8:cmdb:admin"))
+};
+
+permit(
+    principal,
+    action == Action::"serv8:cmdb:drift:decide",
+    resource
+) when {
+    principal.scopes.contains("serv8:cmdb:drift:decide")
+    || principal.scopes.contains("serv8:cmdb:admin")
+};
+
+permit(
+    principal,
+    action == Action::"serv8:cmdb:discovery:write",
+    resource
+) when {
+    principal.scopes.contains("serv8:cmdb:discovery:write")
+    || principal.scopes.contains("serv8:cmdb:admin")
+};
+
+permit(
+    principal,
+    action == Action::"serv8:cmdb:internal:traverse",
+    resource
+) when {
+    principal.scopes.contains("serv8:cmdb:internal:traverse")
 };
 "#,
     schema: Some(
         r#"entity User { scopes: Set<String>, env_id: String };
-entity Resource;"#,
+entity Resource;
+action "serv8:cmdb:ci:read" appliesTo { principal: [User], resource: [Resource] };
+action "serv8:cmdb:ci:retire" appliesTo { principal: [User], resource: [Resource] };
+action "serv8:cmdb:ci:write" appliesTo { principal: [User], resource: [Resource] };
+action "serv8:cmdb:discovery:write" appliesTo { principal: [User], resource: [Resource] };
+action "serv8:cmdb:drift:decide" appliesTo { principal: [User], resource: [Resource] };
+action "serv8:cmdb:drift:read" appliesTo { principal: [User], resource: [Resource] };
+action "serv8:cmdb:edge:write" appliesTo { principal: [User], resource: [Resource] };
+action "serv8:cmdb:internal:traverse" appliesTo { principal: [User], resource: [Resource] };"#,
     ),
     mode: "enforced",
     default_enabled: true,
