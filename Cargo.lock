@@ -4597,8 +4597,9 @@ dependencies = [
 [[package]]
 name = "serv8"
 version = "1.0.0"
-source = "git+https://github.com/serv-8/serv8-sdk?tag=serv8-v1.0.0#facc40b9f562c6716b1b37b0ec6418e104652563"
+source = "git+https://github.com/serv-8/serv8-sdk?tag=serv8-sdk-v1.3.0#6207dc0787676594205294e6d888fae36f3634a6"
 dependencies = [
+ "serv8-admin-ui",
  "serv8-agent-contracts",
  "serv8-catalog-contracts",
  "serv8-change-contracts",
@@ -4610,13 +4611,23 @@ dependencies = [
  "serv8-secops-contracts",
  "serv8-supplier-contracts",
  "serv8-ticket-contracts",
+ "serv8-validate",
  "uuid",
+]
+
+[[package]]
+name = "serv8-admin-ui"
+version = "1.0.0"
+source = "git+https://github.com/serv-8/serv8-sdk?tag=serv8-sdk-v1.3.0#6207dc0787676594205294e6d888fae36f3634a6"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
 name = "serv8-agent-contracts"
 version = "1.0.0"
-source = "git+https://github.com/serv-8/serv8-sdk?tag=serv8-v1.0.0#facc40b9f562c6716b1b37b0ec6418e104652563"
+source = "git+https://github.com/serv-8/serv8-sdk?tag=serv8-sdk-v1.3.0#6207dc0787676594205294e6d888fae36f3634a6"
 dependencies = [
  "chrono",
  "serde",
@@ -4627,7 +4638,7 @@ dependencies = [
 [[package]]
 name = "serv8-catalog-contracts"
 version = "1.0.0"
-source = "git+https://github.com/serv-8/serv8-sdk?tag=serv8-v1.0.0#facc40b9f562c6716b1b37b0ec6418e104652563"
+source = "git+https://github.com/serv-8/serv8-sdk?tag=serv8-sdk-v1.3.0#6207dc0787676594205294e6d888fae36f3634a6"
 dependencies = [
  "chrono",
  "serde",
@@ -4638,7 +4649,7 @@ dependencies = [
 [[package]]
 name = "serv8-change-contracts"
 version = "1.0.0"
-source = "git+https://github.com/serv-8/serv8-sdk?tag=serv8-v1.0.0#facc40b9f562c6716b1b37b0ec6418e104652563"
+source = "git+https://github.com/serv-8/serv8-sdk?tag=serv8-sdk-v1.3.0#6207dc0787676594205294e6d888fae36f3634a6"
 dependencies = [
  "serde",
  "serde_json",
@@ -4675,7 +4686,7 @@ dependencies = [
 [[package]]
 name = "serv8-cmdb-contracts"
 version = "1.0.0"
-source = "git+https://github.com/serv-8/serv8-sdk?tag=serv8-v1.0.0#facc40b9f562c6716b1b37b0ec6418e104652563"
+source = "git+https://github.com/serv-8/serv8-sdk?tag=serv8-sdk-v1.3.0#6207dc0787676594205294e6d888fae36f3634a6"
 dependencies = [
  "serde",
  "serde_json",
@@ -4685,7 +4696,7 @@ dependencies = [
 [[package]]
 name = "serv8-csi-contracts"
 version = "1.0.0"
-source = "git+https://github.com/serv-8/serv8-sdk?tag=serv8-v1.0.0#facc40b9f562c6716b1b37b0ec6418e104652563"
+source = "git+https://github.com/serv-8/serv8-sdk?tag=serv8-sdk-v1.3.0#6207dc0787676594205294e6d888fae36f3634a6"
 dependencies = [
  "serde",
  "serde_json",
@@ -4695,7 +4706,7 @@ dependencies = [
 [[package]]
 name = "serv8-mcp-contracts"
 version = "1.0.0"
-source = "git+https://github.com/serv-8/serv8-sdk?tag=serv8-v1.0.0#facc40b9f562c6716b1b37b0ec6418e104652563"
+source = "git+https://github.com/serv-8/serv8-sdk?tag=serv8-sdk-v1.3.0#6207dc0787676594205294e6d888fae36f3634a6"
 dependencies = [
  "serde",
  "serde_json",
@@ -4705,7 +4716,7 @@ dependencies = [
 [[package]]
 name = "serv8-ops-contracts"
 version = "1.0.0"
-source = "git+https://github.com/serv-8/serv8-sdk?tag=serv8-v1.0.0#facc40b9f562c6716b1b37b0ec6418e104652563"
+source = "git+https://github.com/serv-8/serv8-sdk?tag=serv8-sdk-v1.3.0#6207dc0787676594205294e6d888fae36f3634a6"
 dependencies = [
  "chrono",
  "serde",
@@ -4718,7 +4729,7 @@ dependencies = [
 [[package]]
 name = "serv8-problem-contracts"
 version = "1.0.0"
-source = "git+https://github.com/serv-8/serv8-sdk?tag=serv8-v1.0.0#facc40b9f562c6716b1b37b0ec6418e104652563"
+source = "git+https://github.com/serv-8/serv8-sdk?tag=serv8-sdk-v1.3.0#6207dc0787676594205294e6d888fae36f3634a6"
 dependencies = [
  "serde",
  "serde_json",
@@ -4728,7 +4739,7 @@ dependencies = [
 [[package]]
 name = "serv8-secops-contracts"
 version = "1.0.0"
-source = "git+https://github.com/serv-8/serv8-sdk?tag=serv8-v1.0.0#facc40b9f562c6716b1b37b0ec6418e104652563"
+source = "git+https://github.com/serv-8/serv8-sdk?tag=serv8-sdk-v1.3.0#6207dc0787676594205294e6d888fae36f3634a6"
 dependencies = [
  "chrono",
  "serde",
@@ -4739,7 +4750,7 @@ dependencies = [
 [[package]]
 name = "serv8-supplier-contracts"
 version = "1.0.0"
-source = "git+https://github.com/serv-8/serv8-sdk?tag=serv8-v1.0.0#facc40b9f562c6716b1b37b0ec6418e104652563"
+source = "git+https://github.com/serv-8/serv8-sdk?tag=serv8-sdk-v1.3.0#6207dc0787676594205294e6d888fae36f3634a6"
 dependencies = [
  "chrono",
  "serde",
@@ -4750,13 +4761,22 @@ dependencies = [
 [[package]]
 name = "serv8-ticket-contracts"
 version = "1.0.0"
-source = "git+https://github.com/serv-8/serv8-sdk?tag=serv8-v1.0.0#facc40b9f562c6716b1b37b0ec6418e104652563"
+source = "git+https://github.com/serv-8/serv8-sdk?tag=serv8-sdk-v1.3.0#6207dc0787676594205294e6d888fae36f3634a6"
 dependencies = [
  "chrono",
  "serde",
  "serde_json",
  "serv8-catalog-contracts",
  "uuid",
+]
+
+[[package]]
+name = "serv8-validate"
+version = "1.0.0"
+source = "git+https://github.com/serv-8/serv8-sdk?tag=serv8-sdk-v1.3.0#6207dc0787676594205294e6d888fae36f3634a6"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

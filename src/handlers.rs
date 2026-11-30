@@ -41,7 +41,7 @@ impl sentin8::shield::admin::HasPolicyAdmin for AppState {
 }
 
 /// Standard database error mapping - never leaks SQL internals.
-fn err_db<E: std::fmt::Display>(e: E) -> (StatusCode, String) {
+pub(crate) fn err_db<E: std::fmt::Display>(e: E) -> (StatusCode, String) {
     // The cause is logged, not discarded: a swallowed error turned every
     // storage failure into an opaque 500 and made the defect invisible in the
     // service log. The response body stays generic; the operator keeps the
