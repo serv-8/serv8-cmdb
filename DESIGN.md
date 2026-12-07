@@ -164,7 +164,7 @@ sequenceDiagram
     DB-->>CMDB: affected ci set + depth + path + termination state
     CMDB->>CMDB: compute blast_cache row<br/>{revision, truncated, is_complete, is_split}
     CMDB-->>CHG: {affected: [...], revision, truncated, is_complete, is_split}
-    Note over CHG: stored on the change record;<br/>invalidated by cmdb:edge:changed
+    Note over CHG: stored on the change record,<br/>invalidated by cmdb:edge:changed
 ```
 
 ## 3. Data Model
